@@ -1,0 +1,1799 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ICA-UDES | Monitoreo Calidad del Aire - Ingeniería de Software</title>
+
+  <!-- Google Fonts: Inter & Poppins -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- SQL.js (SQLite en WebAssembly) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+
+  <!-- Configuración de colores institucionales UDES en Tailwind -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Poppins', 'sans-serif'],
+          },
+          colors: {
+            udes: {
+              dark: '#004225',
+              forest: '#005936',
+              emerald: '#00843D',
+              bright: '#109648',
+              gold: '#F2A900',
+              goldDark: '#D4AF37',
+              bg: '#F4F7F5',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Estilos personalizados complementarios */
+    body {
+      background-color: #F4F7F5;
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .font-display {
+      font-family: 'Poppins', sans-serif;
+    }
+    /* Animación pulso LED Arduino */
+    @keyframes pulse-led {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.15); }
+    }
+    .led-pulse {
+      animation: pulse-led 1.6s infinite ease-in-out;
+    }
+    /* Scrollbar limpio para tablas móviles */
+    .custom-scroll::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #e2e8f0;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #00843D;
+      border-radius: 9999px;
+    }
+    /* Transición suave de vistas */
+    .view-section {
+      animation: fadeIn 0.25s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- Toast / Notificación flotante (Reemplazo seguro de alert/confirm) -->
+  <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Pantalla de carga inicial mientras arranca SQLite WebAssembly -->
+  <div id="loader-screen" class="fixed inset-0 bg-udes-dark text-white z-50 flex flex-col items-center justify-center p-6 text-center">
+    <div class="w-16 h-16 border-4 border-udes-gold border-t-transparent rounded-full animate-spin mb-4"></div>
+    <h1 class="font-display text-2xl font-bold tracking-wide">ICA-UDES</h1>
+    <p class="text-sm text-emerald-200 mt-1">Inicializando motor SQLite y telemetría Arduino...</p>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- VISTA 1: AUTENTICACIÓN (LOGIN & REGISTRO CON SQLITE)                  -->
+  <!-- ===================================================================== -->
+  <div id="auth-view" class="hidden min-h-screen flex flex-col justify-between bg-gradient-to-br from-udes-dark via-udes-forest to-udes-emerald p-4 sm:p-6">
+    <!-- Cabecera Institucional -->
+    <div class="max-w-md w-full mx-auto pt-4 text-center text-white">
+      <div class="inline-flex items-center justify-center bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/20 shadow-lg mb-3">
+        <!-- Logo SVG Institucional ICA-UDES -->
+        <svg class="w-12 h-12" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="32" cy="32" r="30" fill="#004225" stroke="#F2A900" stroke-width="3"/>
+          <path d="M18 38C18 28 26 20 38 18C38 30 30 38 18 38Z" fill="#109648"/>
+          <path d="M26 44C32 36 40 32 48 32C46 42 38 46 26 44Z" fill="#F2A900"/>
+          <circle cx="24" cy="24" r="3" fill="#FFFFFF"/>
+        </svg>
+      </div>
+      <h1 class="font-display text-3xl font-extrabold tracking-tight">ICA-UDES</h1>
+      <p class="text-xs sm:text-sm text-emerald-100 font-medium mt-1">
+        Sistema Inteligente de Monitoreo de Calidad del Aire
+      </p>
+      <span class="inline-block mt-2 px-3 py-1 bg-udes-gold text-udes-dark text-xs font-bold rounded-full shadow">
+        Programa de Ingeniería de Software • UDES
+      </span>
+    </div>
+
+    <!-- Tarjeta Login / Registro -->
+    <div class="max-w-md w-full mx-auto bg-white rounded-3xl shadow-2xl overflow-hidden my-6">
+      <!-- Pestañas Login / Registro -->
+      <div class="grid grid-cols-2 border-b border-slate-100 bg-slate-50">
+        <button id="tab-login-btn" onclick="switchAuthTab('login')" class="py-3.5 font-semibold text-sm text-udes-forest border-b-2 border-udes-forest bg-white transition">
+          <i class="fa-solid fa-right-to-bracket mr-1.5"></i>Iniciar Sesión
+        </button>
+        <button id="tab-register-btn" onclick="switchAuthTab('register')" class="py-3.5 font-semibold text-sm text-slate-500 hover:text-udes-forest transition">
+          <i class="fa-solid fa-user-plus mr-1.5"></i>Registrar Usuario
+        </button>
+      </div>
+
+      <!-- Formulario de Login -->
+      <form id="login-form" onsubmit="handleLogin(event)" class="p-6 space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Usuario</label>
+          <div class="relative">
+            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
+              <i class="fa-solid fa-user"></i>
+            </span>
+            <input id="login-username" type="text" required placeholder="Ej: Admin, tecnico o invitado"
+              class="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-udes-emerald focus:bg-white transition" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Contraseña</label>
+          <div class="relative">
+            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
+              <i class="fa-solid fa-lock"></i>
+            </span>
+            <input id="login-password" type="password" required placeholder="••••••••"
+              class="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-udes-emerald focus:bg-white transition" />
+          </div>
+        </div>
+
+        <button type="submit" class="w-full py-3.5 bg-udes-forest hover:bg-udes-dark text-white font-semibold rounded-xl shadow-lg shadow-udes-forest/25 transition active:scale-[0.99]">
+          Ingresar al Sistema <i class="fa-solid fa-arrow-right ml-1.5"></i>
+        </button>
+
+        <!-- Accesos rápidos de prueba (1 clic) -->
+        <div class="pt-3 border-t border-slate-100">
+          <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-center mb-2.5">
+            Acceso Rápido por Rol (Base de Datos SQLite)
+          </p>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" onclick="quickLogin('Admin', 'admin')"
+              class="flex flex-col items-center p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-udes-dark transition">
+              <i class="fa-solid fa-user-shield text-udes-forest text-base mb-1"></i>
+              <span class="text-xs font-bold">Admin</span>
+              <span class="text-[10px] text-slate-500">Superusuario</span>
+            </button>
+            <button type="button" onclick="quickLogin('tecnico', 'tecnico')"
+              class="flex flex-col items-center p-2.5 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-900 transition">
+              <i class="fa-solid fa-screwdriver-wrench text-udes-gold text-base mb-1"></i>
+              <span class="text-xs font-bold">Técnico</span>
+              <span class="text-[10px] text-slate-500">En Sitio</span>
+            </button>
+            <button type="button" onclick="quickLogin('invitado', 'invitado')"
+              class="flex flex-col items-center p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition">
+              <i class="fa-solid fa-eye text-slate-600 text-base mb-1"></i>
+              <span class="text-xs font-bold">Invitado</span>
+              <span class="text-[10px] text-slate-500">Consulta</span>
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <!-- Formulario de Registro (Inserta en SQLite) -->
+      <form id="register-form" onsubmit="handleRegister(event)" class="hidden p-6 space-y-3.5">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Nombre Completo</label>
+          <input id="reg-nombre" type="text" required placeholder="Ej: Laura Martínez"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-udes-emerald" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Nombre de Usuario</label>
+          <input id="reg-username" type="text" required placeholder="Ej: lmartinez"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-udes-emerald" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Contraseña</label>
+          <input id="reg-password" type="password" required placeholder="Cree una contraseña"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-udes-emerald" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Rol en la Plataforma</label>
+          <select id="reg-rol" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-udes-emerald">
+            <option value="invitado">Invitado (Visualización de gráficas y reportes)</option>
+            <option value="tecnico">Técnico de Campo (Diagnóstico y estado de nodos)</option>
+            <option value="administrador">Administrador (Control total y gestión SQLite)</option>
+          </select>
+        </div>
+        <button type="submit" class="w-full py-3 bg-udes-gold hover:bg-amber-500 text-udes-dark font-bold rounded-xl shadow-md transition">
+          <i class="fa-solid fa-database mr-1.5"></i>Guardar Usuario en SQLite
+        </button>
+      </form>
+    </div>
+
+    <footer class="text-center text-xs text-emerald-100/80 pb-2">
+      Universidad de Santander (UDES) • Facultad de Ingenierías • SQLite WebAssembly
+    </footer>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- VISTA 2: APLICACIÓN PRINCIPAL (DASHBOARD + SENSORES + PREDICCIÓN)     -->
+  <!-- ===================================================================== -->
+  <div id="app-view" class="hidden flex-1 flex flex-col pb-20 sm:pb-6">
+
+    <!-- Header Institucional Fijo -->
+    <header class="sticky top-0 z-30 bg-udes-dark text-white shadow-md border-b border-udes-forest">
+      <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+        <!-- Logo y Título -->
+        <div class="flex items-center gap-2.5 cursor-pointer" onclick="navigateTo('dashboard')">
+          <div class="bg-white/10 p-1.5 rounded-xl border border-udes-gold/40">
+            <svg class="w-8 h-8" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="32" cy="32" r="29" fill="#005936" stroke="#F2A900" stroke-width="3"/>
+              <path d="M18 38C18 28 26 20 38 18C38 30 30 38 18 38Z" fill="#109648"/>
+              <path d="M26 44C32 36 40 32 48 32C46 42 38 46 26 44Z" fill="#F2A900"/>
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-1.5">
+              <span class="font-display font-bold text-lg tracking-tight leading-none">ICA-UDES</span>
+              <span class="text-[10px] font-bold bg-udes-gold text-udes-dark px-1.5 py-0.5 rounded">ING. SOFTWARE</span>
+            </div>
+            <div class="flex items-center gap-2 text-[11px] text-emerald-200 mt-0.5">
+              <span class="inline-flex items-center gap-1">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 led-pulse"></span>
+                Arduino UNO/ESP32
+              </span>
+              <span>•</span>
+              <span id="live-clock" class="font-mono">--:--:--</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Perfil Activo y Logout -->
+        <div class="flex items-center gap-2">
+          <div class="text-right hidden sm:block">
+            <p id="header-user-name" class="text-xs font-bold leading-tight">Usuario</p>
+            <span id="header-user-role" class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-udes-emerald text-white font-semibold">Rol</span>
+          </div>
+          <button onclick="logout()" title="Cerrar Sesión" class="p-2.5 rounded-xl bg-white/10 hover:bg-red-500/80 text-white transition">
+            <i class="fa-solid fa-power-off text-sm"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra de estado móvil secundaria (Rol + Próxima lectura en 5s) -->
+      <div class="bg-udes-forest/90 px-4 py-1.5 text-[11px] flex items-center justify-between max-w-5xl mx-auto">
+        <div class="flex items-center gap-1.5">
+          <i class="fa-solid fa-id-badge text-udes-gold"></i>
+          <span>Sesión: <strong id="mobile-user-badge">Admin (Administrador)</strong></span>
+        </div>
+        <div class="flex items-center gap-1.5 font-mono text-emerald-100">
+          <i class="fa-solid fa-tower-broadcast text-udes-gold"></i>
+          <span>Sync: <strong id="sync-countdown">5s</strong></span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Contenedor Principal -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 pt-4 space-y-5">
+
+      <!-- ================================================================= -->
+      <!-- SUB-VISTA A: DASHBOARD PRINCIPAL                                  -->
+      <!-- ================================================================= -->
+      <section id="section-dashboard" class="view-section space-y-5">
+
+        <!-- Tarjeta Semáforo Global ICA-UDES -->
+        <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/80 relative overflow-hidden">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-udes-forest/10 text-udes-forest">
+                  <i class="fa-solid fa-leaf mr-1"></i>Campus UDES Bucaramanga
+                </span>
+                <span class="text-xs text-slate-400 font-mono" id="dashboard-date-label">Hoy</span>
+              </div>
+              <h2 class="font-display text-xl sm:text-2xl font-bold text-slate-800 mt-1.5">
+                Índice de Calidad del Aire (ICA)
+              </h2>
+              <p id="global-ica-desc" class="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Condición atmosférica satisfactoria. Sin riesgo para actividades académicas al aire libre.
+              </p>
+            </div>
+
+            <!-- Indicador Circular Semáforo -->
+            <div class="flex items-center gap-4 bg-slate-50 p-3.5 rounded-2xl border border-slate-100 self-start sm:self-center">
+              <div id="global-ica-circle" class="w-16 h-16 rounded-2xl bg-udes-emerald text-white flex flex-col items-center justify-center shadow-md">
+                <span id="global-ica-value" class="font-display text-2xl font-extrabold leading-none">42</span>
+                <span class="text-[10px] font-semibold uppercase tracking-wider mt-0.5">ICA</span>
+              </div>
+              <div>
+                <span id="global-ica-badge" class="inline-block px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-800">
+                  BUENA (0-50)
+                </span>
+                <p class="text-[11px] text-slate-500 mt-1">
+                  PM2.5: <strong id="global-pm25">11.4</strong> µg/m³ • Temp: <strong id="global-temp">25.4</strong>°C
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4 BOTONES PRINCIPALES DE SENSORES ARDUINO -->
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-display font-bold text-base sm:text-lg text-slate-800">
+              <i class="fa-solid fa-microchip text-udes-forest mr-1.5"></i>Estaciones y Sensores Arduino
+            </h3>
+            <span class="text-xs text-slate-500">Toque para ver gráfica en vivo</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <!-- Botón 1: Sensor CO2 -->
+            <button onclick="openSensorDetail('CO2')" class="group text-left bg-white hover:bg-emerald-50/40 rounded-2xl p-4 shadow-sm border-2 border-transparent hover:border-udes-emerald transition-all active:scale-[0.99] flex items-center justify-between">
+              <div class="flex items-center gap-3.5">
+                <div class="w-14 h-14 rounded-2xl bg-emerald-100 text-udes-forest flex items-center justify-center text-2xl group-hover:scale-105 transition">
+                  <i class="fa-solid fa-cloud"></i>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-display font-bold text-base text-slate-800">1. Gráfica de Sensor CO₂</span>
+                  </div>
+                  <p class="text-xs text-slate-500 mt-0.5">Dióxido de Carbono • Bloque Ing.</p>
+                  <span id="card-status-CO2" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 mt-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online • 5s
+                  </span>
+                </div>
+              </div>
+              <div class="text-right">
+                <span id="card-val-CO2" class="font-display text-xl font-extrabold text-udes-dark">418</span>
+                <span class="block text-[11px] font-semibold text-slate-400">ppm</span>
+                <i class="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-udes-emerald mt-1"></i>
+              </div>
+            </button>
+
+            <!-- Botón 2: Sensor ICA -->
+            <button onclick="openSensorDetail('ICA')" class="group text-left bg-white hover:bg-emerald-50/40 rounded-2xl p-4 shadow-sm border-2 border-transparent hover:border-udes-emerald transition-all active:scale-[0.99] flex items-center justify-between">
+              <div class="flex items-center gap-3.5">
+                <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl group-hover:scale-105 transition">
+                  <i class="fa-solid fa-wind"></i>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-display font-bold text-base text-slate-800">2. Gráfica de Sensor ICA</span>
+                  </div>
+                  <p class="text-xs text-slate-500 mt-0.5">Índice Calidad Aire • Plazoleta</p>
+                  <span id="card-status-ICA" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 mt-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online • 5s
+                  </span>
+                </div>
+              </div>
+              <div class="text-right">
+                <span id="card-val-ICA" class="font-display text-xl font-extrabold text-udes-dark">42</span>
+                <span class="block text-[11px] font-semibold text-slate-400">ICA</span>
+                <i class="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-udes-emerald mt-1"></i>
+              </div>
+            </button>
+
+            <!-- Botón 3: Sensor H2S -->
+            <button onclick="openSensorDetail('H2S')" class="group text-left bg-white hover:bg-emerald-50/40 rounded-2xl p-4 shadow-sm border-2 border-transparent hover:border-udes-emerald transition-all active:scale-[0.99] flex items-center justify-between">
+              <div class="flex items-center gap-3.5">
+                <div class="w-14 h-14 rounded-2xl bg-teal-100 text-teal-800 flex items-center justify-center text-2xl group-hover:scale-105 transition">
+                  <i class="fa-solid fa-flask-vial"></i>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-display font-bold text-base text-slate-800">3. Gráfica de Sensor H₂S</span>
+                  </div>
+                  <p class="text-xs text-slate-500 mt-0.5">Sulfuro de Hidrógeno • Labs</p>
+                  <span id="card-status-H2S" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 mt-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online • 5s
+                  </span>
+                </div>
+              </div>
+              <div class="text-right">
+                <span id="card-val-H2S" class="font-display text-xl font-extrabold text-udes-dark">0.04</span>
+                <span class="block text-[11px] font-semibold text-slate-400">ppm</span>
+                <i class="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-udes-emerald mt-1"></i>
+              </div>
+            </button>
+
+            <!-- Botón 4: Sensor BTX -->
+            <button onclick="openSensorDetail('BTX')" class="group text-left bg-white hover:bg-emerald-50/40 rounded-2xl p-4 shadow-sm border-2 border-transparent hover:border-udes-emerald transition-all active:scale-[0.99] flex items-center justify-between">
+              <div class="flex items-center gap-3.5">
+                <div class="w-14 h-14 rounded-2xl bg-indigo-100 text-indigo-800 flex items-center justify-center text-2xl group-hover:scale-105 transition">
+                  <i class="fa-solid fa-smog"></i>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-display font-bold text-base text-slate-800">4. Gráfica de Sensor BTX</span>
+                  </div>
+                  <p class="text-xs text-slate-500 mt-0.5">Benceno/Tolueno/Xileno • Norte</p>
+                  <span id="card-status-BTX" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 mt-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online • 5s
+                  </span>
+                </div>
+              </div>
+              <div class="text-right">
+                <span id="card-val-BTX" class="font-display text-xl font-extrabold text-udes-dark">0.18</span>
+                <span class="block text-[11px] font-semibold text-slate-400">ppm</span>
+                <i class="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-udes-emerald mt-1"></i>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- BOTÓN DESTACADO DE PREDICCIÓN PERIÓDICA -->
+        <div class="bg-gradient-to-r from-udes-forest to-udes-emerald rounded-3xl p-5 text-white shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div class="flex items-start gap-3.5">
+            <div class="w-12 h-12 rounded-2xl bg-udes-gold text-udes-dark flex items-center justify-center text-xl shrink-0 shadow">
+              <i class="fa-solid fa-chart-line"></i>
+            </div>
+            <div>
+              <h3 class="font-display font-bold text-lg">Módulo de Predicción Periódica</h3>
+              <p class="text-xs sm:text-sm text-emerald-100 mt-0.5">
+                Proyección estadística sobre SQLite para estimar el comportamiento futuro de los sensores y prevenir alertas ambientales.
+              </p>
+            </div>
+          </div>
+          <button onclick="navigateTo('prediction')" class="w-full sm:w-auto px-5 py-3 bg-udes-gold hover:bg-amber-400 text-udes-dark font-bold rounded-xl shadow transition shrink-0 text-sm">
+            <i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>Ver Predicción
+          </button>
+        </div>
+
+        <!-- PANEL DE ROL: TÉCNICO Y ADMINISTRADOR (DIAGNÓSTICO EN SITIO) -->
+        <div id="role-panel-tech" class="hidden bg-white rounded-3xl p-5 shadow-sm border border-amber-200 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                <i class="fa-solid fa-screwdriver-wrench mr-1"></i>Panel Operativo en Sitio (Técnico / Admin)
+              </span>
+              <h3 class="font-display font-bold text-lg text-slate-800 mt-1">Estado Hardware Arduino & Ubicación Campus</h3>
+            </div>
+            <button onclick="navigateTo('site-map')" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold rounded-xl transition self-start">
+              <i class="fa-solid fa-map-location-dot mr-1.5 text-udes-gold"></i>Mapa Campus UDES
+            </button>
+          </div>
+
+          <!-- Lista de nodos físicos con switch de encendido/apagado -->
+          <div id="tech-sensors-list" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <!-- Se renderiza dinámicamente desde la tabla SQLite `sensores` -->
+          </div>
+        </div>
+
+        <!-- PANEL EXCLUSIVO ADMINISTRADOR: GESTIÓN SQLITE Y USUARIOS -->
+        <div id="role-panel-admin" class="hidden bg-white rounded-3xl p-5 shadow-sm border border-emerald-200 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-udes-dark">
+                <i class="fa-solid fa-shield-halved mr-1"></i>Control Superusuario (Administrador)
+              </span>
+              <h3 class="font-display font-bold text-lg text-slate-800 mt-1">Base de Datos SQLite & Usuarios Registrados</h3>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="exportSQLiteCSV()" class="px-3 py-2 bg-udes-forest hover:bg-udes-dark text-white text-xs font-semibold rounded-xl transition">
+                <i class="fa-solid fa-file-csv mr-1"></i>Exportar Lecturas CSV
+              </button>
+              <button onclick="resetSyntheticDB()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition">
+                <i class="fa-solid fa-rotate mr-1"></i>Regenerar Datos
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto custom-scroll">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+                  <th class="py-2.5 px-3">ID</th>
+                  <th class="py-2.5 px-3">Nombre</th>
+                  <th class="py-2.5 px-3">Usuario</th>
+                  <th class="py-2.5 px-3">Rol</th>
+                  <th class="py-2.5 px-3">Registro</th>
+                </tr>
+              </thead>
+              <tbody id="admin-users-tbody" class="divide-y divide-slate-100">
+                <!-- Se llena desde SQLite -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- SUB-VISTA B: DETALLE DE SENSOR (GRÁFICA + CALENDARIO + TABLA 5s)  -->
+      <!-- ================================================================= -->
+      <section id="section-sensor" class="hidden view-section space-y-4">
+        <!-- Barra superior de regreso y selector rápido de sensor -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-2xl shadow-sm border border-slate-200/80">
+          <button onclick="navigateTo('dashboard')" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+            <i class="fa-solid fa-arrow-left mr-1.5"></i>Volver al Dashboard
+          </button>
+
+          <!-- Selector rápido entre los 4 sensores -->
+          <div class="flex items-center gap-1.5 overflow-x-auto">
+            <button onclick="openSensorDetail('CO2')" id="pill-CO2" class="px-3 py-1.5 rounded-xl text-xs font-bold transition">CO₂</button>
+            <button onclick="openSensorDetail('ICA')" id="pill-ICA" class="px-3 py-1.5 rounded-xl text-xs font-bold transition">ICA</button>
+            <button onclick="openSensorDetail('H2S')" id="pill-H2S" class="px-3 py-1.5 rounded-xl text-xs font-bold transition">H₂S</button>
+            <button onclick="openSensorDetail('BTX')" id="pill-BTX" class="px-3 py-1.5 rounded-xl text-xs font-bold transition">BTX</button>
+          </div>
+        </div>
+
+        <!-- Tarjeta Principal de Gráfica -->
+        <div class="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-slate-200/80 space-y-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <h2 id="detail-sensor-title" class="font-display text-xl font-bold text-udes-dark">Sensor CO₂</h2>
+                <span id="detail-live-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 flex items-center gap-1">
+                  <span class="w-2 h-2 rounded-full bg-emerald-500 led-pulse"></span> EN VIVO (5s)
+                </span>
+              </div>
+              <p id="detail-sensor-subtitle" class="text-xs text-slate-500 mt-0.5">Ubicación: Bloque Ingeniería Piso 2</p>
+            </div>
+
+            <!-- Controles: Calendario SQLite + Tipo de Gráfica + Pausa -->
+            <div class="flex flex-wrap items-center gap-2">
+              <!-- Selector de Fecha (Calendario) -->
+              <div class="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+                <i class="fa-regular fa-calendar text-udes-forest text-xs mr-2"></i>
+                <input type="date" id="sensor-date-picker" onchange="handleDateChange()"
+                  class="bg-transparent text-xs font-semibold text-slate-700 focus:outline-none" />
+              </div>
+
+              <!-- Selector Tipo de Gráfica -->
+              <select id="chart-type-select" onchange="updateChartType()"
+                class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-udes-emerald">
+                <option value="line">Gráfico de Líneas (Recomendado)</option>
+                <option value="scatter">Gráfico de Dispersión</option>
+                <option value="bar">Gráfico de Barras</option>
+              </select>
+
+              <!-- Botón Pausar/Reanudar flujo de 5 segundos -->
+              <button id="toggle-stream-btn" onclick="toggleStream()"
+                class="px-3 py-2 rounded-xl bg-udes-forest text-white text-xs font-bold hover:bg-udes-dark transition">
+                <i class="fa-solid fa-pause mr-1"></i>Pausar
+              </button>
+            </div>
+          </div>
+
+          <!-- Nota metodológica sobre el tipo de gráfica elegido -->
+          <div id="chart-recommendation-note" class="bg-emerald-50/70 border border-emerald-100 rounded-xl px-3.5 py-2 text-[11px] text-udes-dark flex items-center gap-2">
+            <i class="fa-solid fa-circle-info text-udes-emerald"></i>
+            <span><strong>Serie Temporal (Líneas):</strong> Ideal para observar la evolución continua cada 5 segundos y detectar picos repentinos.</span>
+          </div>
+
+          <!-- Contenedor Responsive del Canvas Chart.js -->
+          <div class="relative w-full h-64 sm:h-80">
+            <canvas id="sensor-chart"></canvas>
+          </div>
+        </div>
+
+        <!-- TABLA INFERIOR: LLENADO DE DATOS FÍSICOS CADA 5 SEGUNDOS -->
+        <div class="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-slate-200/80 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 class="font-display font-bold text-base text-slate-800">
+                <i class="fa-solid fa-table-list text-udes-forest mr-1.5"></i>Registro Telemetría Física (SQLite)
+              </h3>
+              <p class="text-xs text-slate-500">
+                Variables físicas reportadas por el nodo Arduino cada 5 segundos. Mostrando últimos <strong id="table-row-count">0</strong> registros del día seleccionado.
+              </p>
+            </div>
+            <span class="text-[11px] font-mono bg-slate-100 px-3 py-1 rounded-lg text-slate-600 self-start">
+              SELECT * FROM lecturas WHERE fecha = '<span id="sql-date-preview"></span>'
+            </span>
+          </div>
+
+          <div class="overflow-x-auto custom-scroll border border-slate-100 rounded-2xl">
+            <table class="w-full text-left border-collapse text-xs whitespace-nowrap">
+              <thead>
+                <tr class="bg-udes-dark text-white font-semibold">
+                  <th class="py-3 px-3">Hora</th>
+                  <th class="py-3 px-3 bg-udes-forest" id="th-main-sensor">Sensor</th>
+                  <th class="py-3 px-3">Temp (°C)</th>
+                  <th class="py-3 px-3">Humedad (%)</th>
+                  <th class="py-3 px-3">Presión (hPa)</th>
+                  <th class="py-3 px-3">Res. Gas (kΩ)</th>
+                  <th class="py-3 px-3">PM1 (µg/m³)</th>
+                  <th class="py-3 px-3">PM2.5 (µg/m³)</th>
+                  <th class="py-3 px-3">PM10 (µg/m³)</th>
+                  <th class="py-3 px-3">ICA Numérico</th>
+                </tr>
+              </thead>
+              <tbody id="sensor-data-tbody" class="divide-y divide-slate-100 font-mono text-[11px]">
+                <!-- Filas inyectadas dinámicamente cada 5 segundos -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- SUB-VISTA C: MÓDULO DE PREDICCIÓN PERIÓDICA                       -->
+      <!-- ================================================================= -->
+      <section id="section-prediction" class="hidden view-section space-y-4">
+        <div class="flex items-center justify-between bg-white p-3 rounded-2xl shadow-sm border border-slate-200/80">
+          <button onclick="navigateTo('dashboard')" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+            <i class="fa-solid fa-arrow-left mr-1.5"></i>Dashboard
+          </button>
+          <span class="text-xs font-bold text-udes-forest">
+            <i class="fa-solid fa-brain mr-1"></i>Modelo Predictivo ICA-UDES
+          </span>
+        </div>
+
+        <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200/80 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="font-display text-xl font-bold text-slate-800">Predicción de Comportamiento Ambiental</h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Análisis de tendencia mediante regresión lineal y suavizado exponencial sobre los registros SQLite.
+              </p>
+            </div>
+            <select id="prediction-var-select" onchange="renderPredictionChart()"
+              class="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-udes-dark focus:outline-none focus:ring-2 focus:ring-udes-emerald">
+              <option value="CO2">Sensor CO₂ (ppm)</option>
+              <option value="ICA">Índice ICA Numérico</option>
+              <option value="H2S">Sensor H₂S (ppm)</option>
+              <option value="BTX">Sensor BTX (ppm)</option>
+              <option value="pm25">Material Particulado PM2.5 (µg/m³)</option>
+              <option value="temperatura">Temperatura Ambiental (°C)</option>
+            </select>
+          </div>
+
+          <!-- Tarjetas de Horizonte de Predicción -->
+          <div id="prediction-cards" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <!-- Generadas dinámicamente -->
+          </div>
+
+          <!-- Gráfica Comparativa Real vs Predicción -->
+          <div class="relative w-full h-64 sm:h-80">
+            <canvas id="prediction-chart"></canvas>
+          </div>
+
+          <!-- Diagnóstico y Recomendación Automática -->
+          <div id="prediction-alert-box" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-udes-dark space-y-1">
+            <!-- Dinámico -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- SUB-VISTA D: MAPA EN SITIO Y DIAGNÓSTICO (TÉCNICO / ADMIN)        -->
+      <!-- ================================================================= -->
+      <section id="section-site-map" class="hidden view-section space-y-4">
+        <div class="flex items-center justify-between bg-white p-3 rounded-2xl shadow-sm border border-slate-200/80">
+          <button onclick="navigateTo('dashboard')" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+            <i class="fa-solid fa-arrow-left mr-1.5"></i>Dashboard
+          </button>
+          <span class="text-xs font-bold text-amber-700">
+            <i class="fa-solid fa-location-crosshairs mr-1"></i>Inspección Técnica en Campus
+          </span>
+        </div>
+
+        <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/80 space-y-4">
+          <div>
+            <h2 class="font-display text-xl font-bold text-slate-800">Geolocalización de Nodos Arduino - Campus UDES</h2>
+            <p class="text-xs text-slate-500">Verifique encendido, voltaje de batería, ubicación física y registre visitas técnicas en sitio.</p>
+          </div>
+
+          <!-- Plano Esquemático Interactivo SVG del Campus UDES -->
+          <div class="relative w-full bg-emerald-950 rounded-2xl overflow-hidden border border-emerald-800 p-3">
+            <svg viewBox="0 0 600 280" class="w-full h-auto rounded-xl bg-[#0b2e1e]">
+              <!-- Senderos y bloques del campus -->
+              <rect x="20" y="20" width="560" height="240" rx="16" fill="#0f3d28" stroke="#1e6b47" stroke-width="2"/>
+              <path d="M40 140 Q 300 110 560 150" stroke="#2c7a56" stroke-width="14" fill="none" stroke-linecap="round"/>
+              <path d="M290 30 L 310 250" stroke="#2c7a56" stroke-width="10" fill="none"/>
+              <!-- Edificios -->
+              <rect x="65" y="45" width="130" height="65" rx="8" fill="#165237" stroke="#F2A900" stroke-width="1.5"/>
+              <text x="130" y="82" fill="#e2e8f0" font-size="11" font-weight="bold" text-anchor="middle">Bloque Ingeniería</text>
+
+              <rect x="245" y="105" width="110" height="60" rx="8" fill="#165237" stroke="#F2A900" stroke-width="1.5"/>
+              <text x="300" y="139" fill="#e2e8f0" font-size="11" font-weight="bold" text-anchor="middle">Plazoleta Central</text>
+
+              <rect x="410" y="50" width="135" height="65" rx="8" fill="#165237" stroke="#F2A900" stroke-width="1.5"/>
+              <text x="477" y="86" fill="#e2e8f0" font-size="11" font-weight="bold" text-anchor="middle">Labs Química</text>
+
+              <rect x="400" y="175" width="145" height="60" rx="8" fill="#165237" stroke="#F2A900" stroke-width="1.5"/>
+              <text x="472" y="209" fill="#e2e8f0" font-size="11" font-weight="bold" text-anchor="middle">Parqueadero Norte</text>
+
+              <!-- Pines de Sensores -->
+              <g id="map-pin-CO2" class="cursor-pointer" onclick="selectSiteSensor('CO2')">
+                <circle cx="130" cy="50" r="12" fill="#109648" stroke="#fff" stroke-width="2"/>
+                <text x="130" y="54" fill="#fff" font-size="9" font-weight="bold" text-anchor="middle">CO2</text>
+              </g>
+              <g id="map-pin-ICA" class="cursor-pointer" onclick="selectSiteSensor('ICA')">
+                <circle cx="300" cy="105" r="12" fill="#F2A900" stroke="#fff" stroke-width="2"/>
+                <text x="300" y="109" fill="#004225" font-size="9" font-weight="bold" text-anchor="middle">ICA</text>
+              </g>
+              <g id="map-pin-H2S" class="cursor-pointer" onclick="selectSiteSensor('H2S')">
+                <circle cx="477" cy="50" r="12" fill="#109648" stroke="#fff" stroke-width="2"/>
+                <text x="477" y="54" fill="#fff" font-size="9" font-weight="bold" text-anchor="middle">H2S</text>
+              </g>
+              <g id="map-pin-BTX" class="cursor-pointer" onclick="selectSiteSensor('BTX')">
+                <circle cx="472" cy="175" r="12" fill="#109648" stroke="#fff" stroke-width="2"/>
+                <text x="472" y="179" fill="#fff" font-size="9" font-weight="bold" text-anchor="middle">BTX</text>
+              </g>
+            </svg>
+          </div>
+
+          <!-- Detalle y Bitácora de Inspección Técnica -->
+          <div id="site-inspection-detail" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Renderizado dinámicamente -->
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Barra de Navegación Inferior Estilo App Móvil (Bottom Navigation) -->
+    <nav class="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 shadow-lg z-30 sm:hidden">
+      <div class="grid grid-cols-4 h-16">
+        <button onclick="navigateTo('dashboard')" id="nav-btn-dashboard" class="flex flex-col items-center justify-center text-udes-forest font-bold text-[11px]">
+          <i class="fa-solid fa-house text-lg mb-0.5"></i>
+          <span>Inicio</span>
+        </button>
+        <button onclick="openSensorDetail('CO2')" id="nav-btn-sensor" class="flex flex-col items-center justify-center text-slate-400 hover:text-udes-forest font-semibold text-[11px]">
+          <i class="fa-solid fa-chart-area text-lg mb-0.5"></i>
+          <span>Sensores</span>
+        </button>
+        <button onclick="navigateTo('prediction')" id="nav-btn-prediction" class="flex flex-col items-center justify-center text-slate-400 hover:text-udes-forest font-semibold text-[11px]">
+          <i class="fa-solid fa-wand-magic-sparkles text-lg mb-0.5"></i>
+          <span>Predicción</span>
+        </button>
+        <button onclick="handleMobileSiteNav()" id="nav-btn-site" class="flex flex-col items-center justify-center text-slate-400 hover:text-udes-forest font-semibold text-[11px]">
+          <i class="fa-solid fa-tower-observation text-lg mb-0.5"></i>
+          <span>En Sitio</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- LÓGICA DE APLICACIÓN, SQLITE (SQL.JS), CHART.JS Y TELEMETRÍA ARDUINO  -->
+  <!-- ===================================================================== -->
+  <script>
+    // Estado global de la aplicación
+    let db = null; // Instancia SQLite (sql.js)
+    let currentUser = null; // Usuario autenticado
+    let activeSensorCode = 'CO2'; // Sensor seleccionado en vista detalle
+    let selectedDateStr = ''; // Fecha seleccionada en el calendario YYYY-MM-DD
+    let streamActive = true; // Control de flujo automático cada 5 segundos
+    let countdownSeconds = 5; // Contador visual de 5s
+    let sensorChartInstance = null; // Instancia Chart.js detalle
+    let predictionChartInstance = null; // Instancia Chart.js predicción
+    let telemetryTimer = null;
+
+    // Metadatos descriptivos de los 4 sensores Arduino
+    const SENSOR_META = {
+      CO2: {
+        code: 'CO2',
+        name: 'Sensor CO₂ (SCD30 / MQ-135)',
+        shortName: 'CO₂',
+        unit: 'ppm',
+        color: '#00843D',
+        bgColor: 'rgba(0, 132, 61, 0.15)',
+        minNormal: 380,
+        maxNormal: 800
+      },
+      ICA: {
+        code: 'ICA',
+        name: 'Sensor ICA Ambiental (BME680 + PMS5003)',
+        shortName: 'ICA',
+        unit: 'ICA',
+        color: '#F2A900',
+        bgColor: 'rgba(242, 169, 0, 0.18)',
+        minNormal: 0,
+        maxNormal: 100
+      },
+      H2S: {
+        code: 'H2S',
+        name: 'Sensor H₂S Sulfuro de Hidrógeno (MQ-136)',
+        shortName: 'H₂S',
+        unit: 'ppm',
+        color: '#0d9488',
+        bgColor: 'rgba(13, 148, 136, 0.15)',
+        minNormal: 0.01,
+        maxNormal: 0.15
+      },
+      BTX: {
+        code: 'BTX',
+        name: 'Sensor BTX Compuestos Orgánicos (MiCS-5524)',
+        shortName: 'BTX',
+        unit: 'ppm',
+        color: '#4f46e5',
+        bgColor: 'rgba(79, 70, 229, 0.15)',
+        minNormal: 0.05,
+        maxNormal: 0.50
+      }
+    };
+
+    // Utilidad: Obtener fecha local en formato YYYY-MM-DD
+    function getLocalDateISO(offsetDays = 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + offsetDays);
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    }
+
+    // Utilidad: Obtener hora local HH:MM:SS
+    function getLocalTimeStr(dateObj = new Date()) {
+      return dateObj.toTimeString().split(' ')[0];
+    }
+
+    // Utilidad: Notificación visual Toast (sin usar alert)
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-udes-dark text-white border-udes-gold',
+        warning: 'bg-amber-600 text-white border-amber-300',
+        error: 'bg-red-700 text-white border-red-300',
+        info: 'bg-slate-800 text-white border-slate-500'
+      };
+      const icons = {
+        success: 'fa-circle-check text-udes-gold',
+        warning: 'fa-triangle-exclamation text-amber-200',
+        error: 'fa-circle-xmark text-red-200',
+        info: 'fa-circle-info text-sky-300'
+      };
+      toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl border-l-4 text-xs font-medium transition-all transform translate-y-0 ${colors[type] || colors.info}`;
+      toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-base"></i><span>${message}</span>`;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-8px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    // =========================================================================
+    // 1. INICIALIZACIÓN DE BASE DE DATOS SQLITE (SQL.JS + LOCALSTORAGE)
+    // =========================================================================
+    async function initSQLite() {
+      try {
+        const SQL = await initSqlJs({
+          locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${file}`
+        });
+
+        // Verificar si existe un respaldo previo en localStorage
+        const savedDbBase64 = localStorage.getItem('ica_udes_sqlite_db');
+        if (savedDbBase64) {
+          const binaryString = atob(savedDbBase64);
+          const bytes = new Uint8Array(binaryString.length);
+          for (let i = 0; i < binaryString.length; i++) {
+            bytes[i] = binaryString.charCodeAt(i);
+          }
+          db = new SQL.Database(bytes);
+          // Asegurar que existan lecturas para el día actual si se abrió en otro día
+          ensureTodayReadings();
+        } else {
+          db = new SQL.Database();
+          createTablesAndSeedData();
+        }
+
+        // Ocultar loader y mostrar pantalla de login
+        document.getElementById('loader-screen').classList.add('hidden');
+        document.getElementById('auth-view').classList.remove('hidden');
+
+        // Iniciar reloj y ciclo de telemetría cada 5 segundos
+        startClockAndTelemetry();
+      } catch (err) {
+        console.error('Error iniciando SQLite:', err);
+        document.getElementById('loader-screen').innerHTML = `
+          <div class="max-w-md bg-red-900/80 p-6 rounded-2xl border border-red-400">
+            <h2 class="font-bold text-lg">Error al cargar SQLite WebAssembly</h2>
+            <p class="text-xs mt-2">${err.message}</p>
+          </div>`;
+      }
+    }
+
+    // Guardar estado binario de SQLite en localStorage
+    function persistDatabase() {
+      if (!db) return;
+      try {
+        const data = db.export();
+        let binary = '';
+        const chunkSize = 0x8000;
+        for (let i = 0; i < data.length; i += chunkSize) {
+          binary += String.fromCharCode.apply(null, data.subarray(i, i + chunkSize));
+        }
+        localStorage.setItem('ica_udes_sqlite_db', btoa(binary));
+      } catch (e) {
+        console.warn('No se pudo persistir SQLite en localStorage:', e);
+      }
+    }
+
+    // Crear esquema relacional y poblar con usuarios y 5 días de datos sintéticos
+    function createTablesAndSeedData() {
+      db.run(`
+        CREATE TABLE IF NOT EXISTS usuarios (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          nombre TEXT NOT NULL,
+          username TEXT UNIQUE NOT NULL,
+          password TEXT NOT NULL,
+          rol TEXT NOT NULL,
+          fecha_registro TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS sensores (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          codigo TEXT UNIQUE NOT NULL,
+          nombre TEXT NOT NULL,
+          ubicacion TEXT NOT NULL,
+          lat_lng TEXT NOT NULL,
+          estado TEXT NOT NULL,
+          bateria INTEGER NOT NULL,
+          ultima_lectura TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS lecturas (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          sensor_codigo TEXT NOT NULL,
+          fecha TEXT NOT NULL,
+          hora TEXT NOT NULL,
+          timestamp INTEGER NOT NULL,
+          valor_principal REAL NOT NULL,
+          temperatura REAL NOT NULL,
+          humedad REAL NOT NULL,
+          presion REAL NOT NULL,
+          resistencia_gas REAL NOT NULL,
+          pm1 REAL NOT NULL,
+          pm25 REAL NOT NULL,
+          pm10 REAL NOT NULL,
+          ica_numerico INTEGER NOT NULL
+        );
+      `);
+
+      // 1. Insertar usuarios por defecto requeridos
+      const today = getLocalDateISO(0);
+      const insertUser = db.prepare(`INSERT INTO usuarios (nombre, username, password, rol, fecha_registro) VALUES (?, ?, ?, ?, ?)`);
+      insertUser.run(['Administrador UDES', 'Admin', 'admin', 'administrador', today]);
+      insertUser.run(['Técnico Campo UDES', 'tecnico', 'tecnico', 'tecnico', today]);
+      insertUser.run(['Visitante Invitado', 'invitado', 'invitado', 'invitado', today]);
+      insertUser.free();
+
+      // 2. Insertar los 4 sensores Arduino
+      const nowStr = `${today} ${getLocalTimeStr()}`;
+      const insertSensor = db.prepare(`INSERT INTO sensores (codigo, nombre, ubicacion, lat_lng, estado, bateria, ultima_lectura) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      insertSensor.run(['CO2', 'Sensor CO₂ (SCD30)', 'Bloque Ingeniería Piso 2', '7.1378, -73.1214', 'ONLINE', 96, nowStr]);
+      insertSensor.run(['ICA', 'Sensor ICA (BME680+PMS5003)', 'Plazoleta Central UDES', '7.1382, -73.1209', 'ONLINE', 92, nowStr]);
+      insertSensor.run(['H2S', 'Sensor H₂S (MQ-136)', 'Zona Laboratorios Química', '7.1386, -73.1201', 'ONLINE', 88, nowStr]);
+      insertSensor.run(['BTX', 'Sensor BTX (MiCS-5524)', 'Parqueadero Norte UDES', '7.1391, -73.1218', 'ONLINE', 94, nowStr]);
+      insertSensor.free();
+
+      // 3. Poblar historial sintético de los últimos 4 días + hoy
+      const insertReading = db.prepare(`
+        INSERT INTO lecturas (sensor_codigo, fecha, hora, timestamp, valor_principal, temperatura, humedad, presion, resistencia_gas, pm1, pm25, pm10, ica_numerico)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      const sensorCodes = ['CO2', 'ICA', 'H2S', 'BTX'];
+      // Generar 16 puntos por cada día anterior (cada 1.5 horas) para que las gráficas históricas luzcan ricas
+      for (let dayOffset = -4; dayOffset <= 0; dayOffset++) {
+        const fechaStr = getLocalDateISO(dayOffset);
+        const puntosDia = dayOffset === 0 ? 12 : 18;
+
+        for (let i = 0; i < puntosDia; i++) {
+          const hour = dayOffset === 0
+            ? Math.max(0, new Date().getHours() - (puntosDia - 1 - i))
+            : Math.floor((24 / puntosDia) * i);
+          const minute = (i * 17) % 60;
+          const horaStr = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`;
+          const ts = new Date(`${fechaStr}T${horaStr}`).getTime();
+
+          sensorCodes.forEach(code => {
+            const sample = generateSyntheticSample(code, hour);
+            insertReading.run([
+              code, fechaStr, horaStr, ts,
+              sample.valor_principal, sample.temperatura, sample.humedad, sample.presion,
+              sample.resistencia_gas, sample.pm1, sample.pm25, sample.pm10, sample.ica_numerico
+            ]);
+          });
+        }
+      }
+      insertReading.free();
+      persistDatabase();
+    }
+
+    // Garantiza que siempre haya datos para el día actual
+    function ensureTodayReadings() {
+      const today = getLocalDateISO(0);
+      const res = db.exec(`SELECT COUNT(*) FROM lecturas WHERE fecha = '${today}'`);
+      const count = res[0]?.values[0][0] || 0;
+      if (count === 0) {
+        const sensorCodes = ['CO2', 'ICA', 'H2S', 'BTX'];
+        const now = new Date();
+        sensorCodes.forEach(code => {
+          const sample = generateSyntheticSample(code, now.getHours());
+          db.run(
+            `INSERT INTO lecturas (sensor_codigo, fecha, hora, timestamp, valor_principal, temperatura, humedad, presion, resistencia_gas, pm1, pm25, pm10, ica_numerico)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [code, today, getLocalTimeStr(now), now.getTime(), sample.valor_principal, sample.temperatura, sample.humedad, sample.presion, sample.resistencia_gas, sample.pm1, sample.pm25, sample.pm10, sample.ica_numerico]
+          );
+        });
+        persistDatabase();
+      }
+    }
+
+    // Generador realista de variables físicas reportadas por el sistema Arduino
+    function generateSyntheticSample(sensorCode, hourOfDay = new Date().getHours()) {
+      // Variación diurna realista en Bucaramanga (más calor y tráfico entre 10am y 4pm)
+      const dayFactor = Math.sin(((hourOfDay - 6) / 24) * Math.PI * 2);
+      const noise = () => (Math.random() - 0.5);
+
+      const temperatura = +(24.5 + dayFactor * 3.8 + noise() * 0.9).toFixed(1);
+      const humedad = +(68 - dayFactor * 11 + noise() * 3.5).toFixed(1);
+      const presion = +(908.5 + noise() * 2.4).toFixed(1); // ~950m snm Bucaramanga
+      const resistencia_gas = +(145.0 - dayFactor * 18 + noise() * 8.5).toFixed(2); // kOhms BME680
+      const pm1 = +(7.5 + Math.max(0, dayFactor) * 4.5 + Math.abs(noise() * 2.2)).toFixed(1);
+      const pm25 = +(pm1 * 1.48 + Math.abs(noise() * 2.5)).toFixed(1);
+      const pm10 = +(pm25 * 1.65 + Math.abs(noise() * 4.0)).toFixed(1);
+      const ica_numerico = Math.min(180, Math.max(18, Math.round(pm25 * 3.2 + Math.max(0, dayFactor) * 12 + noise() * 5)));
+
+      let valor_principal = ica_numerico;
+      if (sensorCode === 'CO2') {
+        valor_principal = Math.round(415 + Math.max(0, dayFactor) * 95 + noise() * 28);
+      } else if (sensorCode === 'ICA') {
+        valor_principal = ica_numerico;
+      } else if (sensorCode === 'H2S') {
+        valor_principal = +(0.03 + Math.max(0, dayFactor) * 0.04 + Math.abs(noise() * 0.02)).toFixed(3);
+      } else if (sensorCode === 'BTX') {
+        valor_principal = +(0.15 + Math.max(0, dayFactor) * 0.14 + Math.abs(noise() * 0.05)).toFixed(3);
+      }
+
+      return {
+        valor_principal,
+        temperatura,
+        humedad,
+        presion,
+        resistencia_gas,
+        pm1,
+        pm25,
+        pm10,
+        ica_numerico
+      };
+    }
+
+    // =========================================================================
+    // 2. AUTENTICACIÓN Y REGISTRO DE USUARIOS CON SQLITE
+    // =========================================================================
+    function switchAuthTab(tab) {
+      const loginForm = document.getElementById('login-form');
+      const regForm = document.getElementById('register-form');
+      const loginBtn = document.getElementById('tab-login-btn');
+      const regBtn = document.getElementById('tab-register-btn');
+
+      if (tab === 'login') {
+        loginForm.classList.remove('hidden');
+        regForm.classList.add('hidden');
+        loginBtn.className = 'py-3.5 font-semibold text-sm text-udes-forest border-b-2 border-udes-forest bg-white transition';
+        regBtn.className = 'py-3.5 font-semibold text-sm text-slate-500 hover:text-udes-forest transition';
+      } else {
+        loginForm.classList.add('hidden');
+        regForm.classList.remove('hidden');
+        regBtn.className = 'py-3.5 font-semibold text-sm text-udes-forest border-b-2 border-udes-forest bg-white transition';
+        loginBtn.className = 'py-3.5 font-semibold text-sm text-slate-500 hover:text-udes-forest transition';
+      }
+    }
+
+    function quickLogin(username, password) {
+      document.getElementById('login-username').value = username;
+      document.getElementById('login-password').value = password;
+      authenticateUser(username, password);
+    }
+
+    function handleLogin(e) {
+      e.preventDefault();
+      const username = document.getElementById('login-username').value.trim();
+      const password = document.getElementById('login-password').value.trim();
+      authenticateUser(username, password);
+    }
+
+    function authenticateUser(username, password) {
+      const stmt = db.prepare(`SELECT id, nombre, username, rol FROM usuarios WHERE LOWER(username) = LOWER(?) AND password = ?`);
+      stmt.bind([username, password]);
+
+      if (stmt.step()) {
+        const row = stmt.getAsObject();
+        currentUser = row;
+        stmt.free();
+        enterApplication();
+      } else {
+        stmt.free();
+        showToast('Credenciales incorrectas. Verifique usuario y contraseña en SQLite.', 'error');
+      }
+    }
+
+    function handleRegister(e) {
+      e.preventDefault();
+      const nombre = document.getElementById('reg-nombre').value.trim();
+      const username = document.getElementById('reg-username').value.trim();
+      const password = document.getElementById('reg-password').value.trim();
+      const rol = document.getElementById('reg-rol').value;
+
+      if (!nombre || !username || !password) return;
+
+      try {
+        const today = getLocalDateISO(0);
+        db.run(`INSERT INTO usuarios (nombre, username, password, rol, fecha_registro) VALUES (?, ?, ?, ?, ?)`,
+          [nombre, username, password, rol, today]);
+        persistDatabase();
+        showToast(`Usuario "${username}" registrado en SQLite con rol ${rol.toUpperCase()}.`, 'success');
+        document.getElementById('register-form').reset();
+        switchAuthTab('login');
+        document.getElementById('login-username').value = username;
+        document.getElementById('login-password').value = password;
+      } catch (err) {
+        showToast('El nombre de usuario ya existe en la base de datos SQLite.', 'error');
+      }
+    }
+
+    function logout() {
+      currentUser = null;
+      document.getElementById('app-view').classList.add('hidden');
+      document.getElementById('auth-view').classList.remove('hidden');
+      showToast('Sesión cerrada correctamente.', 'info');
+    }
+
+    // Configurar interfaz según el rol del usuario autenticado (RBAC)
+    function enterApplication() {
+      document.getElementById('auth-view').classList.add('hidden');
+      document.getElementById('app-view').classList.remove('hidden');
+
+      const rolLabels = {
+        administrador: 'Administrador',
+        tecnico: 'Técnico de Campo',
+        invitado: 'Invitado'
+      };
+
+      document.getElementById('header-user-name').textContent = currentUser.nombre;
+      document.getElementById('header-user-role').textContent = rolLabels[currentUser.rol] || currentUser.rol;
+      document.getElementById('mobile-user-badge').textContent = `${currentUser.username} (${rolLabels[currentUser.rol]})`;
+      document.getElementById('dashboard-date-label').textContent = `Hoy • ${getLocalDateISO(0)}`;
+
+      // Visibilidad por Rol (RBAC)
+      const techPanel = document.getElementById('role-panel-tech');
+      const adminPanel = document.getElementById('role-panel-admin');
+
+      if (currentUser.rol === 'administrador') {
+        techPanel.classList.remove('hidden');
+        adminPanel.classList.remove('hidden');
+        renderAdminUsersTable();
+        renderTechSensorsPanel();
+      } else if (currentUser.rol === 'tecnico') {
+        techPanel.classList.remove('hidden');
+        adminPanel.classList.add('hidden');
+        renderTechSensorsPanel();
+      } else {
+        // Invitado: solo visualización de gráficas, dashboard y predicción
+        techPanel.classList.add('hidden');
+        adminPanel.classList.add('hidden');
+      }
+
+      selectedDateStr = getLocalDateISO(0);
+      document.getElementById('sensor-date-picker').value = selectedDateStr;
+
+      refreshDashboardMetrics();
+      navigateTo('dashboard');
+      showToast(`Bienvenido ${currentUser.nombre} (${rolLabels[currentUser.rol]})`, 'success');
+    }
+
+    // =========================================================================
+    // 3. NAVEGACIÓN ENTRE VISTAS Y TELEMETRÍA EN TIEMPO REAL (CADA 5 SEGUNDOS)
+    // =========================================================================
+    function navigateTo(viewName) {
+      const sections = ['dashboard', 'sensor', 'prediction', 'site-map'];
+      sections.forEach(s => {
+        document.getElementById(`section-${s}`).classList.add('hidden');
+      });
+      document.getElementById(`section-${viewName}`).classList.remove('hidden');
+
+      // Actualizar estado barra inferior móvil
+      ['dashboard', 'sensor', 'prediction', 'site'].forEach(btn => {
+        const el = document.getElementById(`nav-btn-${btn}`);
+        if (el) el.className = 'flex flex-col items-center justify-center text-slate-400 hover:text-udes-forest font-semibold text-[11px]';
+      });
+      const activeNavMap = { dashboard: 'dashboard', sensor: 'sensor', prediction: 'prediction', 'site-map': 'site' };
+      const activeBtn = document.getElementById(`nav-btn-${activeNavMap[viewName]}`);
+      if (activeBtn) activeBtn.className = 'flex flex-col items-center justify-center text-udes-forest font-bold text-[11px]';
+
+      if (viewName === 'prediction') {
+        renderPredictionChart();
+      } else if (viewName === 'site-map') {
+        renderSiteInspection('CO2');
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function handleMobileSiteNav() {
+      if (currentUser.rol === 'invitado') {
+        showToast('Acceso restringido: El módulo En Sitio es exclusivo para Técnico o Administrador.', 'warning');
+        return;
+      }
+      navigateTo('site-map');
+    }
+
+    // Reloj en vivo + Ciclo de inserción Arduino cada 5 segundos
+    function startClockAndTelemetry() {
+      if (telemetryTimer) clearInterval(telemetryTimer);
+
+      telemetryTimer = setInterval(() => {
+        const now = new Date();
+        document.getElementById('live-clock').textContent = getLocalTimeStr(now);
+
+        if (!db || !currentUser) return;
+
+        if (streamActive) {
+          countdownSeconds--;
+          if (countdownSeconds <= 0) {
+            countdownSeconds = 5;
+            ingestArduinoPacket();
+          }
+          document.getElementById('sync-countdown').textContent = `${countdownSeconds}s`;
+        } else {
+          document.getElementById('sync-countdown').textContent = 'PAUSA';
+        }
+      }, 1000);
+    }
+
+    // Simula llegada de datos de los 4 sensores Arduino e inserta en SQLite
+    function ingestArduinoPacket() {
+      const today = getLocalDateISO(0);
+      const now = new Date();
+      const horaStr = getLocalTimeStr(now);
+      const ts = now.getTime();
+
+      // Consultar estado ONLINE/OFFLINE de cada sensor en SQLite
+      const sensorRes = db.exec(`SELECT codigo, estado FROM sensores`);
+      const statusMap = {};
+      if (sensorRes[0]) {
+        sensorRes[0].values.forEach(([codigo, estado]) => {
+          statusMap[codigo] = estado;
+        });
+      }
+
+      ['CO2', 'ICA', 'H2S', 'BTX'].forEach(code => {
+        // Solo genera lecturas si el sensor físico está encendido (ONLINE)
+        if (statusMap[code] === 'ONLINE') {
+          const sample = generateSyntheticSample(code, now.getHours());
+          db.run(
+            `INSERT INTO lecturas (sensor_codigo, fecha, hora, timestamp, valor_principal, temperatura, humedad, presion, resistencia_gas, pm1, pm25, pm10, ica_numerico)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [code, today, horaStr, ts, sample.valor_principal, sample.temperatura, sample.humedad, sample.presion, sample.resistencia_gas, sample.pm1, sample.pm25, sample.pm10, sample.ica_numerico]
+          );
+          db.run(`UPDATE sensores SET ultima_lectura = ? WHERE codigo = ?`, [`${today} ${horaStr}`, code]);
+        }
+      });
+
+      persistDatabase();
+      refreshDashboardMetrics();
+
+      // Si el usuario está viendo la gráfica de un sensor en el día de hoy, actualizar gráfica y tabla en tiempo real
+      const isSensorViewVisible = !document.getElementById('section-sensor').classList.contains('hidden');
+      if (isSensorViewVisible && selectedDateStr === today) {
+        loadSensorViewData();
+      }
+    }
+
+    // Actualiza tarjetas principales del Dashboard con la última lectura SQLite
+    function refreshDashboardMetrics() {
+      ['CO2', 'ICA', 'H2S', 'BTX'].forEach(code => {
+        const res = db.exec(`SELECT valor_principal, temperatura, pm25, ica_numerico FROM lecturas WHERE sensor_codigo = '${code}' ORDER BY id DESC LIMIT 1`);
+        const statusRes = db.exec(`SELECT estado FROM sensores WHERE codigo = '${code}'`);
+        const estado = statusRes[0]?.values[0][0] || 'ONLINE';
+
+        const statusEl = document.getElementById(`card-status-${code}`);
+        if (estado === 'ONLINE') {
+          statusEl.className = 'inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 mt-1';
+          statusEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online • 5s`;
+        } else {
+          statusEl.className = 'inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 mt-1';
+          statusEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-red-500"></span> Apagado (Offline)`;
+        }
+
+        if (res[0] && res[0].values.length > 0) {
+          const [val, temp, pm25, ica] = res[0].values[0];
+          document.getElementById(`card-val-${code}`).textContent = val;
+
+          if (code === 'ICA') {
+            updateGlobalICABanner(ica, pm25, temp);
+          }
+        }
+      });
+
+      if (currentUser && (currentUser.rol === 'tecnico' || currentUser.rol === 'administrador')) {
+        renderTechSensorsPanel();
+      }
+    }
+
+    function updateGlobalICABanner(ica, pm25, temp) {
+      document.getElementById('global-ica-value').textContent = ica;
+      document.getElementById('global-pm25').textContent = pm25;
+      document.getElementById('global-temp').textContent = temp;
+
+      const circle = document.getElementById('global-ica-circle');
+      const badge = document.getElementById('global-ica-badge');
+      const desc = document.getElementById('global-ica-desc');
+
+      if (ica <= 50) {
+        circle.className = 'w-16 h-16 rounded-2xl bg-udes-emerald text-white flex flex-col items-center justify-center shadow-md';
+        badge.className = 'inline-block px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-800';
+        badge.textContent = 'BUENA (0-50)';
+        desc.textContent = 'Calidad del aire satisfactoria en el campus UDES. Sin riesgo ambiental.';
+      } else if (ica <= 100) {
+        circle.className = 'w-16 h-16 rounded-2xl bg-udes-gold text-udes-dark flex flex-col items-center justify-center shadow-md';
+        badge.className = 'inline-block px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-100 text-amber-800';
+        badge.textContent = 'MODERADA (51-100)';
+        desc.textContent = 'Calidad aceptable. Personas extremadamente sensibles deben moderar esfuerzo prolongado.';
+      } else {
+        circle.className = 'w-16 h-16 rounded-2xl bg-orange-600 text-white flex flex-col items-center justify-center shadow-md';
+        badge.className = 'inline-block px-2.5 py-1 rounded-lg text-xs font-bold bg-orange-100 text-orange-800';
+        badge.textContent = 'DAÑINA GRUPOS SENSIBLES (101-150)';
+        desc.textContent = 'Se recomienda reducir actividades físicas intensas al aire libre en el campus.';
+      }
+    }
+
+    // =========================================================================
+    // 4. VISTA DETALLADA DE CADA SENSOR (CHART.JS + CALENDARIO + TABLA 5S)
+    // =========================================================================
+    function openSensorDetail(sensorCode) {
+      activeSensorCode = sensorCode;
+
+      // Actualizar estilos de botones rápidos
+      ['CO2', 'ICA', 'H2S', 'BTX'].forEach(code => {
+        const pill = document.getElementById(`pill-${code}`);
+        if (code === sensorCode) {
+          pill.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-udes-forest text-white shadow transition';
+        } else {
+          pill.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
+        }
+      });
+
+      const meta = SENSOR_META[sensorCode];
+      const sensorInfo = db.exec(`SELECT ubicacion, estado FROM sensores WHERE codigo = '${sensorCode}'`);
+      const ubicacion = sensorInfo[0]?.values[0][0] || '';
+      const estado = sensorInfo[0]?.values[0][1] || 'ONLINE';
+
+      document.getElementById('detail-sensor-title').textContent = `Gráfica de ${meta.name}`;
+      document.getElementById('detail-sensor-subtitle').textContent = `Ubicación en Campus: ${ubicacion} • Estado: ${estado}`;
+      document.getElementById('th-main-sensor').textContent = `${meta.shortName} (${meta.unit})`;
+
+      navigateTo('sensor');
+      loadSensorViewData();
+    }
+
+    function handleDateChange() {
+      selectedDateStr = document.getElementById('sensor-date-picker').value;
+      loadSensorViewData();
+    }
+
+    function toggleStream() {
+      streamActive = !streamActive;
+      const btn = document.getElementById('toggle-stream-btn');
+      if (streamActive) {
+        btn.innerHTML = `<i class="fa-solid fa-pause mr-1"></i>Pausar`;
+        btn.className = 'px-3 py-2 rounded-xl bg-udes-forest text-white text-xs font-bold hover:bg-udes-dark transition';
+        showToast('Recepción automática cada 5 segundos reanudada.', 'info');
+      } else {
+        btn.innerHTML = `<i class="fa-solid fa-play mr-1"></i>Reanudar`;
+        btn.className = 'px-3 py-2 rounded-xl bg-udes-gold text-udes-dark text-xs font-bold hover:bg-amber-400 transition';
+        showToast('Recepción en tiempo real pausada.', 'warning');
+      }
+    }
+
+    function updateChartType() {
+      const type = document.getElementById('chart-type-select').value;
+      const noteEl = document.getElementById('chart-recommendation-note');
+      if (type === 'line') {
+        noteEl.innerHTML = `<i class="fa-solid fa-circle-info text-udes-emerald"></i><span><strong>Gráfico de Líneas:</strong> Recomendado para series continuas cada 5 segundos; permite ver la tendencia temporal con claridad.</span>`;
+      } else if (type === 'scatter') {
+        noteEl.innerHTML = `<i class="fa-solid fa-circle-info text-udes-emerald"></i><span><strong>Gráfico de Dispersión:</strong> Útil para identificar valores atípicos (outliers) y densidad de mediciones en el intervalo.</span>`;
+      } else {
+        noteEl.innerHTML = `<i class="fa-solid fa-circle-info text-udes-emerald"></i><span><strong>Gráfico de Barras:</strong> Facilita comparar magnitudes puntuales entre muestras consecutivas.</span>`;
+      }
+      loadSensorViewData();
+    }
+
+    // Consulta SQLite para el sensor y fecha elegida y renderiza Chart.js + Tabla
+    function loadSensorViewData() {
+      const today = getLocalDateISO(0);
+      const isToday = selectedDateStr === today;
+      const liveBadge = document.getElementById('detail-live-badge');
+
+      if (isToday) {
+        liveBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 flex items-center gap-1';
+        liveBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 led-pulse"></span> EN VIVO (5s)`;
+      } else {
+        liveBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 flex items-center gap-1';
+        liveBadge.innerHTML = `<i class="fa-solid fa-clock-rotate-left"></i> HISTÓRICO (${selectedDateStr})`;
+      }
+
+      document.getElementById('sql-date-preview').textContent = selectedDateStr;
+
+      const res = db.exec(`
+        SELECT hora, valor_principal, temperatura, humedad, presion, resistencia_gas, pm1, pm25, pm10, ica_numerico
+        FROM lecturas
+        WHERE sensor_codigo = '${activeSensorCode}' AND fecha = '${selectedDateStr}'
+        ORDER BY id ASC
+      `);
+
+      const rows = res[0]?.values || [];
+      renderSensorChart(rows);
+      renderSensorTable(rows);
+    }
+
+    function renderSensorChart(rows) {
+      const ctx = document.getElementById('sensor-chart').getContext('2d');
+      const chartType = document.getElementById('chart-type-select').value;
+      const meta = SENSOR_META[activeSensorCode];
+
+      // Tomar últimos 30 puntos para legibilidad óptima en móvil
+      const sliceRows = rows.slice(-30);
+      const labels = sliceRows.map(r => r[0]);
+      const values = sliceRows.map(r => r[1]);
+
+      if (sensorChartInstance) {
+        sensorChartInstance.destroy();
+      }
+
+      const datasetConfig = chartType === 'scatter'
+        ? {
+            label: `${meta.shortName} (${meta.unit})`,
+            data: values.map((v, idx) => ({ x: idx, y: v })),
+            backgroundColor: meta.color,
+            borderColor: meta.color,
+            pointRadius: 5,
+            pointHoverRadius: 7
+          }
+        : {
+            label: `${meta.shortName} (${meta.unit})`,
+            data: values,
+            borderColor: meta.color,
+            backgroundColor: chartType === 'bar' ? meta.color : meta.bgColor,
+            borderWidth: 2.5,
+            fill: chartType === 'line',
+            tension: 0.32,
+            pointRadius: 3.5,
+            borderRadius: chartType === 'bar' ? 6 : 0
+          };
+
+      sensorChartInstance = new Chart(ctx, {
+        type: chartType,
+        data: {
+          labels: labels,
+          datasets: [datasetConfig]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 300 },
+          plugins: {
+            legend: {
+              display: true,
+              labels: { font: { family: 'Inter', size: 12, weight: '600' } }
+            },
+            tooltip: {
+              callbacks: {
+                title: (items) => {
+                  const idx = items[0].dataIndex;
+                  return `Hora: ${labels[idx] || ''}`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              type: chartType === 'scatter' ? 'linear' : 'category',
+              ticks: {
+                maxRotation: 45,
+                font: { size: 10 },
+                callback: function(val, index) {
+                  if (chartType === 'scatter') return labels[val] || '';
+                  return this.getLabelForValue(val);
+                }
+              },
+              grid: { display: false }
+            },
+            y: {
+              beginAtZero: false,
+              ticks: { font: { size: 11 } },
+              grid: { color: '#f1f5f9' }
+            }
+          }
+        }
+      });
+    }
+
+    // Llenado de la tabla inferior con todas las variables físicas reportadas
+    function renderSensorTable(rows) {
+      const tbody = document.getElementById('sensor-data-tbody');
+      document.getElementById('table-row-count').textContent = rows.length;
+
+      if (rows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="10" class="py-6 text-center text-slate-400">No hay registros en SQLite para la fecha seleccionada.</td></tr>`;
+        return;
+      }
+
+      // Mostrar los más recientes primero
+      const reversed = [...rows].reverse().slice(0, 40);
+      tbody.innerHTML = reversed.map((r, idx) => {
+        const isNewest = idx === 0 && selectedDateStr === getLocalDateISO(0);
+        return `
+          <tr class="${isNewest ? 'bg-emerald-50/90 font-semibold' : 'hover:bg-slate-50'}">
+            <td class="py-2.5 px-3 text-slate-700">${r[0]} ${isNewest ? '<span class="ml-1 text-[9px] bg-udes-emerald text-white px-1.5 py-0.5 rounded">NEW</span>' : ''}</td>
+            <td class="py-2.5 px-3 font-bold text-udes-dark bg-emerald-50/40">${r[1]}</td>
+            <td class="py-2.5 px-3">${r[2]} °C</td>
+            <td class="py-2.5 px-3">${r[3]} %</td>
+            <td class="py-2.5 px-3">${r[4]} hPa</td>
+            <td class="py-2.5 px-3">${r[5]} kΩ</td>
+            <td class="py-2.5 px-3">${r[6]}</td>
+            <td class="py-2.5 px-3">${r[7]}</td>
+            <td class="py-2.5 px-3">${r[8]}</td>
+            <td class="py-2.5 px-3">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r[9] <= 50 ? 'bg-emerald-100 text-emerald-800' : r[9] <= 100 ? 'bg-amber-100 text-amber-800' : 'bg-orange-100 text-orange-800'}">
+                ${r[9]}
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 5. MÓDULO DE PREDICCIÓN PERIÓDICA (REGRESIÓN LINEAL SOBRE SQLITE)
+    // =========================================================================
+    function renderPredictionChart() {
+      const selectedVar = document.getElementById('prediction-var-select').value;
+      const isPhysicalCol = ['pm25', 'temperatura'].includes(selectedVar);
+
+      const query = isPhysicalCol
+        ? `SELECT hora, ${selectedVar} FROM lecturas WHERE sensor_codigo = 'ICA' ORDER BY id DESC LIMIT 24`
+        : `SELECT hora, valor_principal FROM lecturas WHERE sensor_codigo = '${selectedVar}' ORDER BY id DESC LIMIT 24`;
+
+      const res = db.exec(query);
+      const rawRows = (res[0]?.values || []).reverse();
+      const labels = rawRows.map(r => r[0].slice(0, 5));
+      const yValues = rawRows.map(r => Number(r[1]));
+
+      // Regresión lineal simple y = m*x + b
+      const n = yValues.length;
+      let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+      yValues.forEach((y, x) => {
+        sumX += x;
+        sumY += y;
+        sumXY += x * y;
+        sumXX += x * x;
+      });
+      const slope = n > 1 ? (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX) : 0;
+      const intercept = n > 0 ? (sumY - slope * sumX) / n : 0;
+
+      // Proyectar 4 horizontes futuros (+30m, +1h, +6h, +24h)
+      const horizons = ['+30 min', '+1 hora', '+6 horas', '+24 horas'];
+      const steps = [2, 4, 10, 18];
+      const decimals = ['H2S', 'BTX'].includes(selectedVar) ? 3 : 1;
+
+      const predictedPoints = steps.map(step => {
+        const val = Math.max(0, intercept + slope * (n - 1 + step));
+        return +val.toFixed(decimals);
+      });
+
+      // Renderizar tarjetas de horizonte
+      const cardsContainer = document.getElementById('prediction-cards');
+      cardsContainer.innerHTML = horizons.map((h, i) => `
+        <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 text-center">
+          <span class="text-[11px] font-bold text-slate-400 uppercase">${h}</span>
+          <p class="font-display text-lg font-extrabold text-udes-dark mt-0.5">${predictedPoints[i]}</p>
+          <span class="text-[10px] font-semibold ${slope > 0.01 ? 'text-amber-600' : 'text-emerald-600'}">
+            ${slope > 0.01 ? '↗ Tendencia al alza' : slope < -0.01 ? '↘ Tendencia a la baja' : '→ Estable'}
+          </span>
+        </div>
+      `).join('');
+
+      // Gráfica combinada Histórico vs Proyección
+      const ctx = document.getElementById('prediction-chart').getContext('2d');
+      if (predictionChartInstance) predictionChartInstance.destroy();
+
+      const allLabels = [...labels, ...horizons];
+      const historicalSeries = [...yValues, ...Array(horizons.length).fill(null)];
+      const forecastSeries = [...Array(Math.max(0, yValues.length - 1)).fill(null), yValues[yValues.length - 1], ...predictedPoints];
+
+      predictionChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: allLabels,
+          datasets: [
+            {
+              label: 'Datos Reales (SQLite)',
+              data: historicalSeries,
+              borderColor: '#00843D',
+              backgroundColor: 'rgba(0, 132, 61, 0.12)',
+              borderWidth: 2.5,
+              fill: true,
+              tension: 0.3
+            },
+            {
+              label: 'Proyección Predictiva',
+              data: forecastSeries,
+              borderColor: '#F2A900',
+              backgroundColor: 'rgba(242, 169, 0, 0.15)',
+              borderDash: [6, 5],
+              borderWidth: 3,
+              pointRadius: 5,
+              pointBackgroundColor: '#F2A900',
+              tension: 0.25
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top' }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+            y: { grid: { color: '#f1f5f9' } }
+          }
+        }
+      });
+
+      const alertBox = document.getElementById('prediction-alert-box');
+      const trendMsg = slope > 0.02
+        ? 'Se detecta un incremento gradual en la concentración proyectada. Se sugiere monitoreo preventivo en horas pico.'
+        : 'Los niveles proyectados permanecen dentro de los rangos normativos ambientales del campus UDES.';
+      alertBox.innerHTML = `
+        <p class="font-bold text-udes-dark"><i class="fa-solid fa-clipboard-check mr-1.5 text-udes-emerald"></i>Conclusión del Modelo Predictivo:</p>
+        <p>${trendMsg} Pendiente calculada: <strong>${slope.toFixed(4)}</strong> unidades/intervalo.</p>
+      `;
+    }
+
+    // =========================================================================
+    // 6. PANELES DE ROL: TÉCNICO EN SITIO Y SUPERUSUARIO ADMINISTRADOR
+    // =========================================================================
+    function renderTechSensorsPanel() {
+      const res = db.exec(`SELECT codigo, nombre, ubicacion, lat_lng, estado, bateria, ultima_lectura FROM sensores`);
+      const rows = res[0]?.values || [];
+      const container = document.getElementById('tech-sensors-list');
+
+      container.innerHTML = rows.map(([codigo, nombre, ubicacion, latLng, estado, bateria, ultima]) => {
+        const isOnline = estado === 'ONLINE';
+        return `
+          <div class="p-3.5 rounded-2xl border ${isOnline ? 'border-emerald-200 bg-emerald-50/40' : 'border-red-200 bg-red-50/50'} flex items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isOnline ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'}">
+                  ${estado}
+                </span>
+                <span class="font-bold text-xs text-slate-800">${nombre}</span>
+              </div>
+              <p class="text-[11px] text-slate-600 mt-1"><i class="fa-solid fa-location-dot text-udes-forest mr-1"></i>${ubicacion} (${latLng})</p>
+              <p class="text-[10px] text-slate-400 mt-0.5">Batería: <strong>${bateria}%</strong> • Último paquete: ${ultima}</p>
+            </div>
+            <button onclick="toggleSensorHardware('${codigo}', '${estado}')"
+              class="px-3 py-2 rounded-xl text-xs font-bold shadow-sm transition shrink-0 ${isOnline ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-udes-emerald hover:bg-udes-dark text-white'}">
+              <i class="fa-solid fa-power-off mr-1"></i>${isOnline ? 'Apagar' : 'Encender'}
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleSensorHardware(codigo, currentState) {
+      const newState = currentState === 'ONLINE' ? 'OFFLINE' : 'ONLINE';
+      db.run(`UPDATE sensores SET estado = ? WHERE codigo = ?`, [newState, codigo]);
+      persistDatabase();
+      refreshDashboardMetrics();
+      if (!document.getElementById('section-site-map').classList.contains('hidden')) {
+        renderSiteInspection(codigo);
+      }
+      showToast(`Nodo ${codigo} cambiado a estado ${newState}.`, newState === 'ONLINE' ? 'success' : 'warning');
+    }
+
+    function selectSiteSensor(codigo) {
+      renderSiteInspection(codigo);
+    }
+
+    function renderSiteInspection(codigo) {
+      const res = db.exec(`SELECT codigo, nombre, ubicacion, lat_lng, estado, bateria, ultima_lectura FROM sensores WHERE codigo = '${codigo}'`);
+      if (!res[0]) return;
+      const [cod, nombre, ubicacion, latLng, estado, bateria, ultima] = res[0].values[0];
+      const isOnline = estado === 'ONLINE';
+
+      const detailBox = document.getElementById('site-inspection-detail');
+      detailBox.innerHTML = `
+        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+          <span class="text-[11px] font-bold uppercase text-udes-forest">Ficha Técnica en Sitio</span>
+          <h3 class="font-display font-bold text-base text-slate-800">${nombre}</h3>
+          <ul class="text-xs text-slate-600 space-y-1.5">
+            <li><strong>Ubicación Campus:</strong> ${ubicacion}</li>
+            <li><strong>Coordenadas GPS:</strong> ${latLng}</li>
+            <li><strong>Estado Placa Arduino:</strong> <span class="font-bold ${isOnline ? 'text-emerald-600' : 'text-red-600'}">${estado}</span></li>
+            <li><strong>Carga Solar / Batería:</strong> ${bateria}%</li>
+            <li><strong>Última Transmisión:</strong> ${ultima}</li>
+          </ul>
+          <div class="pt-2">
+            <button onclick="toggleSensorHardware('${cod}', '${estado}')"
+              class="w-full py-2.5 rounded-xl text-xs font-bold text-white ${isOnline ? 'bg-red-600 hover:bg-red-700' : 'bg-udes-emerald hover:bg-udes-dark'} transition">
+              ${isOnline ? 'Simular Desconexión / Apagar Nodo' : 'Restablecer / Encender Nodo'}
+            </button>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-2.5">
+          <span class="text-[11px] font-bold uppercase text-amber-800">Bitácora de Revisión Física</span>
+          <p class="text-xs text-slate-600">Registre observaciones de calibración o limpieza del sensor en campo:</p>
+          <textarea id="tech-note-input" rows="3" placeholder="Ej: Limpieza de celda óptica PMS5003 y verificación de voltaje 5V en placa Arduino..."
+            class="w-full p-2.5 rounded-xl border border-amber-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-udes-gold"></textarea>
+          <button onclick="saveTechNote('${cod}')" class="w-full py-2.5 rounded-xl bg-udes-dark hover:bg-udes-forest text-white text-xs font-bold transition">
+            <i class="fa-solid fa-clipboard-check mr-1.5 text-udes-gold"></i>Guardar Reporte Técnico
+          </button>
+        </div>
+      `;
+    }
+
+    function saveTechNote(codigo) {
+      const note = document.getElementById('tech-note-input').value.trim();
+      if (!note) {
+        showToast('Escriba una observación técnica antes de guardar.', 'warning');
+        return;
+      }
+      document.getElementById('tech-note-input').value = '';
+      showToast(`Reporte en sitio registrado para el nodo ${codigo} por ${currentUser.nombre}.`, 'success');
+    }
+
+    // Tabla de usuarios para el Superusuario Administrador
+    function renderAdminUsersTable() {
+      const res = db.exec(`SELECT id, nombre, username, rol, fecha_registro FROM usuarios ORDER BY id ASC`);
+      const rows = res[0]?.values || [];
+      const tbody = document.getElementById('admin-users-tbody');
+      tbody.innerHTML = rows.map(r => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-3 font-mono">${r[0]}</td>
+          <td class="py-2.5 px-3 font-semibold">${r[1]}</td>
+          <td class="py-2.5 px-3 font-mono text-udes-forest">${r[2]}</td>
+          <td class="py-2.5 px-3 uppercase text-[10px] font-bold">${r[3]}</td>
+          <td class="py-2.5 px-3 text-slate-500">${r[4]}</td>
+        </tr>
+      `).join('');
+    }
+
+    function exportSQLiteCSV() {
+      const res = db.exec(`SELECT * FROM lecturas ORDER BY id DESC LIMIT 200`);
+      if (!res[0]) return;
+      const headers = res[0].columns.join(',');
+      const lines = res[0].values.map(row => row.join(','));
+      const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...lines].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `ICA_UDES_Lecturas_${getLocalDateISO(0)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      showToast('Archivo CSV exportado desde SQLite.', 'success');
+    }
+
+    function resetSyntheticDB() {
+      localStorage.removeItem('ica_udes_sqlite_db');
+      location.reload();
+    }
+
+    // Arrancar SQLite al cargar la ventana
+    window.addEventListener('DOMContentLoaded', initSQLite);
+  </script>
+</body>
+</html>
